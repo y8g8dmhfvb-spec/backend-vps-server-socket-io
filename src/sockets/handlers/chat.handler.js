@@ -3,72 +3,109 @@ const { getDb } = require('../../database/connection');
 function handleChatEvents(io, socket, adminRoom) {
   const db = getDb();
 
-  // chat:message
-  socket.on('chat:message', (data = {}) => {
-    const uuid = data.uuid || socket.user?.id;
-    const text = (data.text || data.message || '').trim();
-    if (!uuid || !text) return;
+  // 1. استرجاع سجل المحادثة السابقة للعميل (user:getChatHistory -> chat:history)
+  const emitHistory = (payload = {}) => {
+    const uuid =
+      socket.user?.type === 'admin'
+        ? payload.uuid || payload.userId
+        : socket.user?.uuid || socket.user?.id || payload.uuid || payload.userId;
 
-    const sender = data.sender || (socket.user?.type === 'admin' ? 'admin' : 'user');
-    const now = new Date().toISOString();
-
-    const info = db.prepare('INSERT INTO chat_messages (uuid, session_id, sender, text, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)').run(
-      uuid, data.sessionId || uuid, sender, text, now
-    );
-
-    const messageObj = {
-      id: info.lastInsertRowid,
-      uuid,
-      sessionId: data.sessionId || uuid,
-      sender,
-      text,
-      isRead: 0,
-      createdAt: now,
-      timestamp: Date.now(),
-    };
-
-    // Broadcast to user room & admin control room
-    io.to(`user_${uuid}`).emit('chat:message', messageObj);
-    io.to(`user_room_${uuid}`).emit('chat:message', messageObj);
-    io.to(adminRoom).emit('chat:message', messageObj);
-  });
-
-  // chat:sendMessage (generic fallback)
-  socket.on('chat:sendMessage', (data = {}) => {
-    if (!data?.text || typeof data.text !== 'string') return;
-    const text = data.text.trim();
-    const userRoom = `user_${socket.user.id}`;
-    io.to(userRoom).emit('chat:newMessage', {
-      senderId: socket.user.id,
-      text,
-      timestamp: Date.now(),
-    });
-  });
-
-  // typingStatus
-  socket.on('user:typingStatus', (payload = {}) => {
-    const uuid = socket.user?.id || payload.uuid;
     if (!uuid) return;
-    io.to(adminRoom).emit('user:typingStatus', { uuid, isTyping: !!payload.isTyping });
-  });
 
-  socket.on('admin:typingStatus', (payload = {}) => {
-    const uuid = payload.uuid;
-    if (!uuid) return;
-    io.to(`user_${uuid}`).emit('admin:typingStatus', { isTyping: !!payload.isTyping });
-    io.to(`user_room_${uuid}`).emit('admin:typingStatus', { isTyping: !!payload.isTyping });
-  });
+    try {
+      const history = db
+        .prepare(
+          'SELECT id, uuid, sender, text, message, created_at FROM chat_messages WHERE uuid = ? ORDER BY id ASC LIMIT 200'
+        )
+        .all(uuid);
 
-  // getChatHistory
-  const handleHistory = (payload = {}) => {
-    const uuid = payload.uuid || socket.user?.id;
-    if (!uuid) return;
-    const rows = db.prepare('SELECT * FROM chat_messages WHERE uuid = ? ORDER BY id ASC').all(uuid);
-    socket.emit('chat:history', { uuid, messages: rows });
+      socket.emit('chat:history', {
+        uuid,
+        userId: uuid,
+        messages: history.map((row) => ({
+          id: row.id,
+          uuid: row.uuid,
+          sender: row.sender,
+          text: row.text || row.message,
+          message: row.message || row.text,
+          createdAt: row.created_at,
+        })),
+      });
+    } catch (err) {
+      console.error('[Chat History Error]:', err.message);
+    }
   };
 
-  socket.on('user:getChatHistory', handleHistory);
-  socket.on('admin:getChatHistory', handleHistory);
+  socket.on('user:getChatHistory', emitHistory);
+  socket.on('admin:getChatHistory', emitHistory);
+
+  // 2. حالة الكتابة ثنائية الاتجاه (user:typingStatus)
+  socket.on('user:typingStatus', (payload = {}) => {
+    const isAdmin = socket.user?.type === 'admin';
+    const isTyping = Boolean(payload.isTyping);
+
+    if (isAdmin) {
+      const targetUuid = payload.uuid || payload.userId || payload.targetUuid;
+      if (!targetUuid) return;
+
+      io.to(`user_${targetUuid}`).to(`user_room_${targetUuid}`).emit('user:typingStatus', {
+        uuid: targetUuid,
+        sender: 'admin',
+        isTyping,
+      });
+    } else {
+      const uuid = socket.user?.uuid || socket.user?.id || payload.uuid || payload.userId;
+      if (!uuid) return;
+
+      io.to(adminRoom).emit('user:typingStatus', {
+        uuid,
+        userId: uuid,
+        sender: 'client',
+        isTyping,
+      });
+    }
+  });
+
+  // 3. تبادل الرسائل الحية وتخزينها في SQLite (chat:message)
+  socket.on('chat:message', (payload = {}) => {
+    const isAdmin = socket.user?.type === 'admin';
+    const text = (payload.message || payload.text || '').trim();
+    if (!text) return;
+
+    const targetUuid = isAdmin
+      ? payload.targetUuid || payload.userId || payload.uuid
+      : socket.user?.uuid || socket.user?.id || payload.uuid || payload.userId;
+
+    if (!targetUuid) return;
+
+    const sender = isAdmin ? 'admin' : 'client';
+    const now = new Date().toISOString();
+
+    try {
+      const info = db
+        .prepare(
+          'INSERT INTO chat_messages (uuid, sender, text, message, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(targetUuid, sender, text, text, now);
+
+      const messagePacket = {
+        id: info.lastInsertRowid,
+        uuid: targetUuid,
+        userId: targetUuid,
+        sender,
+        text,
+        message: text,
+        createdAt: now,
+        timestamp: Date.now(),
+      };
+
+      // إرسال الرسالة لغرفة العميل المستهدف وغرفة المشرفين
+      io.to(`user_${targetUuid}`).to(`user_room_${targetUuid}`).emit('chat:message', messagePacket);
+      io.to(adminRoom).emit('chat:message', messagePacket);
+    } catch (err) {
+      console.error('[Chat Message Error]:', err.message);
+    }
+  });
 }
 
 module.exports = { handleChatEvents };
