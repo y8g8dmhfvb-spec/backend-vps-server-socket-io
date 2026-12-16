@@ -6,8 +6,9 @@ const db = require('./src/database/connection');
 
 const server = http.createServer(app);
 
-// تهيئة Socket.IO v4
+// تهيئة Socket.IO v4 وربطه بتطبيق Express للبث اللحظي
 const io = initSocket(server);
+app.set('io', io);
 
 server.listen(env.port, () => {
   console.log(`[BackendVPS] Server running on http://0.0.0.0:${env.port} (${env.nodeEnv})`);
