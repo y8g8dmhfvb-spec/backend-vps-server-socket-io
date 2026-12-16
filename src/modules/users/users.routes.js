@@ -31,19 +31,29 @@ const handleUserInit = (req, res) => {
     `).run(uuid, uuid, null, clientIp, 'SA', 'SA', 'Riyadh', 'Riyadh', 'الصفحة الرئيسية', 'online', req.headers['user-agent'] || 'Unknown', now, now);
   }
 
+  const csrfToken = `csrf_${uuid.slice(0, 8)}_${Date.now()}`;
+  const token = `token_${uuid.slice(0, 8)}_${Date.now()}`;
+
+  res.set('X-Api-Session-Token', uuid);
+  res.set('X-Session-Token', token);
+  res.set('X-CSRF-Token', csrfToken);
+
   res.json({
     success: true,
     uuid,
     userId: uuid,
     id: uuid,
+    visitor_token: token,
+    token,
+    csrfToken,
+    csrf_token: csrfToken,
+    userInfo: { uuid, userId: uuid },
     ip: clientIp,
     country: 'SA',
     countryCode: 'SA',
     city: 'Riyadh',
     region: 'Riyadh',
     firstVisit: !existingUuid,
-    csrfToken: `csrf_${uuid.slice(0, 8)}_${Date.now()}`,
-    token: `token_${uuid.slice(0, 8)}_${Date.now()}`,
   });
 };
 
