@@ -26,7 +26,7 @@ router.post('/login', (req, res) => {
     { expiresIn: '7d' }
   );
 
-  res.json({
+  res.json({ success: true,
     token,
     admin: {
       username: admin.username,
@@ -37,7 +37,7 @@ router.post('/login', (req, res) => {
 
 // GET /api/admin/verify-session
 router.get('/verify-session', authMiddleware, (req, res) => {
-  res.json({
+  res.json({ success: true,
     valid: true,
     username: req.user.username,
     role: req.user.role,
@@ -61,7 +61,7 @@ router.post('/change-password', authMiddleware, (req, res) => {
   const hash = bcrypt.hashSync(newPassword, salt);
   db.prepare('UPDATE admins SET password_hash = ? WHERE username = ?').run(hash, req.user.username);
 
-  res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
+  res.json({ success: true, success: true, message: 'تم تغيير كلمة المرور بنجاح' });
 });
 
 // GET /api/admin/admins
@@ -83,14 +83,14 @@ router.post('/admins', authMiddleware, (req, res) => {
   const info = db.prepare('INSERT INTO admins (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)').run(
     username, hash, role || 'moderator', new Date().toISOString()
   );
-  res.json({ success: true, admin: { id: info.lastInsertRowid, username, role: role || 'moderator' } });
+  res.json({ success: true, success: true, admin: { id: info.lastInsertRowid, username, role: role || 'moderator' } });
 });
 
 // DELETE /api/admin/admins/:id
 router.delete('/admins/:id', authMiddleware, (req, res) => {
   const db = getDb();
   db.prepare('DELETE FROM admins WHERE id = ?').run(req.params.id);
-  res.json({ success: true });
+  res.json({ success: true, success: true });
 });
 
 module.exports = router;
