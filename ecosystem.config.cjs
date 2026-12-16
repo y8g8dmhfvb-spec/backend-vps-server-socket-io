@@ -1,16 +1,17 @@
 module.exports = {
   apps: [
     {
-      name: 'backend-vps-socket-io',
+      name: 'tameni-backend-vps',
       script: 'server.js',
-      instances: 1,
+      instances: 'max',
+      exec_mode: 'cluster',
       autorestart: true,
       watch: false,
       max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
-        PORT: 3001
-      }
-    }
-  ]
+        PORT: 3001,
+      },
+    },
+  ],
 };
