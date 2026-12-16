@@ -82,10 +82,18 @@ router.all('/vicinfomain/captcha', async (req, res) => {
     </svg>`;
     const base64Image = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 
+    const rawB64 = Buffer.from(svg).toString('base64');
+    const captchaUuid = `cap_${crypto.randomUUID()}`;
+    const sessionId = `vic_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
     return res.status(200).json({
       success: true,
       status: 'success',
-      captchaId,
+      sessionId,
+      captchaUuid,
+      captchaId: captchaUuid,
+      imageB64: rawB64,
+      imageDataUrl: base64Image,
       captchaImage: base64Image,
       image: base64Image,
       code,
@@ -113,13 +121,34 @@ router.post('/vicinfomain/createRequest', async (req, res) => {
     const savedPayload = { referenceNumber, ...body };
     saveAndBroadcast(req, 'vicinfomain:createRequest', savedPayload);
 
+    const sequenceNumber = body.sequenceNumber || body.SequenceNumber || '123456789';
+    const vehicle = {
+      sequenceNumber,
+      SequenceNumber: sequenceNumber,
+      vin: body.vin || body.VinNumber || '1HGCR2F83HA000000',
+      modelYear: 2024,
+      maker: 'تويوتا',
+      model: 'كامري',
+      vehicleMaker: 'تويوتا',
+      vehicleModel: 'كامري',
+      plateInfo: {
+        plateNumber: '1234',
+        plateText1: 'أ',
+        plateText2: 'ب',
+        plateText3: 'ج',
+        fullPlateAr: '1234 أ ب ج',
+        fullPlateEn: '1234 ABJ',
+      },
+    };
+
     return res.status(200).json({
       success: true,
       status: 'success',
       requestId: referenceNumber,
       referenceNumber,
       message: 'تم إنشاء الطلب وحفظه بنجاح',
-      data: savedPayload,
+      vehicle,
+      data: { ...savedPayload, vehicle },
     });
   } catch (error) {
     console.error('[CreateRequest Error]:', error.message);
