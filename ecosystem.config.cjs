@@ -23,11 +23,11 @@ module.exports = {
       // 4. متغيرات البيئة:
       env: {
         NODE_ENV: 'production',
-        PORT: 3001,
+        PORT: 3000,
       },
       env_production: {
         NODE_ENV: 'production',
-        PORT: 3001,
+        PORT: 3000,
       },
 
       // 5. تنظيم السجلات:
