@@ -27,6 +27,15 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Health Check
+app.get('/', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    service: 'backend-vps-server-socket-io',
+    gateway: 'Tameni API & WebSocket Gateway',
+    timestamp: Math.floor(Date.now() / 1000),
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
