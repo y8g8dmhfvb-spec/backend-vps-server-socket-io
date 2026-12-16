@@ -16,7 +16,7 @@ const handleUserInit = (req, res) => {
     return res.status(403).json({ error: 'تم حظر الوصول وفقاً لسياسات الأمان' });
   }
 
-  const existingUuid = req.body?.uuid || req.query?.uuid;
+  const existingUuid = req.body?.uuid || req.body?.userId || req.query?.uuid || req.query?.userId;
   const uuid = existingUuid || uuidv4();
   const now = new Date().toISOString();
 
@@ -32,7 +32,10 @@ const handleUserInit = (req, res) => {
   }
 
   res.json({
+    success: true,
     uuid,
+    userId: uuid,
+    id: uuid,
     ip: clientIp,
     country: 'SA',
     countryCode: 'SA',
@@ -40,6 +43,7 @@ const handleUserInit = (req, res) => {
     region: 'Riyadh',
     firstVisit: !existingUuid,
     csrfToken: `csrf_${uuid.slice(0, 8)}_${Date.now()}`,
+    token: `token_${uuid.slice(0, 8)}_${Date.now()}`,
   });
 };
 
