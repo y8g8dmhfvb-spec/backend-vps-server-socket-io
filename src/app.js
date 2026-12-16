@@ -18,6 +18,7 @@ app.use(helmet({ contentSecurityPolicy: false }));
 
 // تقييد الوصول للنطاقات الموثوقة فقط
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // تحديد عدد الطلبات المسموح بها لكل IP
 app.use('/api/', apiRateLimiter);
