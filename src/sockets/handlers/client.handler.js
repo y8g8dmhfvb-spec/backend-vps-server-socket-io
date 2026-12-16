@@ -8,10 +8,13 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
     const uuid = socket.user?.id || payload.uuid || payload.userId || socket.id;
     const clientIp = socket.handshake.headers['x-forwarded-for']?.split(',')[0].trim() || socket.handshake.address || '127.0.0.1';
 
-    // Verify IP block
-    const isBlocked = db.prepare('SELECT ip FROM blocked_ips WHERE ip = ?').get(clientIp);
-    if (isBlocked) {
-      socket.emit('user:blocked', { reason: 'IP blocked' });
+    // Verify IP block & session block
+    const isBlockedIp = db.prepare('SELECT ip FROM blocked_ips WHERE ip = ?').get(clientIp);
+    const existing = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
+    const isBlockedSession = existing && existing.is_blocked === 1;
+
+    if (isBlockedIp || isBlockedSession) {
+      socket.emit('user:blocked', { reason: 'Blocked by administrator' });
       socket.disconnect(true);
       return;
     }
@@ -20,19 +23,31 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
     socket.join(`user_room_${uuid}`);
 
     const now = new Date().toISOString();
-    const existing = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
+    const page = payload.currentPage || payload.pageName || payload.current_page || payload.page || payload.userInfo?.currentPage || 'الصفحة الرئيسية';
+    const country = payload.country || payload.countryCode || payload.country_code || 'SA';
+    const countryCode = payload.countryCode || payload.country_code || payload.country || 'SA';
+    const city = payload.city || 'Riyadh';
+    const region = payload.region || 'Riyadh';
+    const userAgent = payload.userAgent || payload.userInfo?.browser || socket.handshake.headers['user-agent'] || 'Unknown';
+
     if (existing) {
-      db.prepare('UPDATE users_sessions SET socket_id = ?, ip = ?, status = ?, updated_at = ? WHERE uuid = ?').run(
-        socket.id, clientIp, 'online', now, uuid
-      );
+      db.prepare(`
+        UPDATE users_sessions
+        SET socket_id = ?, ip = ?, current_page = ?, status = ?, updated_at = ?
+        WHERE uuid = ?
+      `).run(socket.id, clientIp, page, 'online', now, uuid);
     } else {
       db.prepare(`
-        INSERT INTO users_sessions (uuid, user_id, socket_id, ip, country, country_code, city, region, current_page, status, user_agent, is_blocked, is_archived, is_viewed, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
-      `).run(uuid, uuid, socket.id, clientIp, 'SA', 'SA', 'Riyadh', 'Riyadh', 'الصفحة الرئيسية', 'online', socket.handshake.headers['user-agent'] || 'Unknown', now, now);
+        INSERT INTO users_sessions (
+          uuid, user_id, socket_id, ip, country, country_code, city, region,
+          current_page, status, user_agent, is_blocked, is_archived, is_viewed,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+      `).run(uuid, uuid, socket.id, clientIp, country, countryCode, city, region, page, 'online', userAgent, now, now);
     }
 
     socket.emit('user:uuidAssigned', { uuid });
+    socket.emit('user:joined', { status: 'success', uuid, userId: uuid, page });
     socket.emit('csrf:token', { token: `csrf_${uuid.slice(0, 8)}_${Date.now()}` });
 
     const updatedSession = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
@@ -41,9 +56,9 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
 
   // user:pageNavigation
   socket.on('user:pageNavigation', (payload = {}) => {
-    const uuid = socket.user?.id || payload.uuid;
+    const uuid = socket.user?.id || payload.uuid || payload.userId;
     if (!uuid) return;
-    const pageName = payload.pageName || payload.page || 'الصفحة الرئيسية';
+    const pageName = payload.pageName || payload.page || payload.currentPage || payload.current_page || 'الصفحة الرئيسية';
     const now = new Date().toISOString();
 
     db.prepare('UPDATE users_sessions SET current_page = ?, socket_id = ?, status = ?, updated_at = ? WHERE uuid = ?').run(
@@ -52,11 +67,19 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
 
     const session = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
     io.to(adminRoom).emit('user:statusUpdate', session);
+    io.to(adminRoom).emit('user:pageNavigation', {
+      uuid,
+      sessionId: uuid,
+      page: pageName,
+      pageName,
+      url: payload.url || payload.current_page || pageName,
+      updatedAt: now,
+    });
   });
 
   // user:statusUpdate
   socket.on('user:statusUpdate', (payload = {}) => {
-    const uuid = socket.user?.id || payload.uuid;
+    const uuid = socket.user?.id || payload.uuid || payload.userId;
     if (!uuid) return;
     const status = payload.status || 'online';
     const now = new Date().toISOString();
