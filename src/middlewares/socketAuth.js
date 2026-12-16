@@ -2,23 +2,37 @@ const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 
 const socketAuthMiddleware = (socket, next) => {
-  const adminToken = socket.handshake.auth?.adminToken || socket.handshake.query?.adminToken;
-  const token = socket.handshake.auth?.token || socket.handshake.query?.token || adminToken;
-  const clientUuid = socket.handshake.auth?.uuid || socket.handshake.query?.uuid || socket.handshake.auth?.userId;
+  const auth = socket.handshake.auth || {};
+  const query = socket.handshake.query || {};
 
+  const adminToken = auth.adminToken || query.adminToken;
+  const token = auth.token || query.token || adminToken;
+  const clientUuid = auth.uuid || auth.userId || auth.id || query.uuid || query.userId;
+
+  // 1. فحص توكن المشرف الموثق JWT
   if (adminToken || (token && !clientUuid)) {
     try {
       const decoded = jwt.verify(adminToken || token, env.jwtSecret);
       socket.user = { ...decoded, type: 'admin', role: decoded.role || 'admin' };
       return next();
     } catch (err) {
-      return next(new Error('Authentication error: Invalid admin token'));
+      if (!clientUuid) {
+        return next(new Error('Authentication error: Invalid admin token'));
+      }
     }
   }
 
-  // Client session access
+  // 2. مصادقة جلسة العميل بدقة وقبول كافة حقول المعرفات
   const id = clientUuid || socket.id;
-  socket.user = { id, role: 'client', type: 'client' };
+  socket.user = {
+    id,
+    uuid: id,
+    userId: id,
+    role: 'client',
+    type: 'client',
+    csrfToken: auth.csrfToken || query.csrfToken || null,
+  };
+
   next();
 };
 
