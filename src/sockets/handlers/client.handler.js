@@ -1,3 +1,4 @@
+const adminSSEHub = require('../../modules/admin/sse.service');
 const { getDb } = require('../../database/connection');
 
 function handleClientEvents(io, socket, userRoom, adminRoom) {
@@ -67,6 +68,7 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
 
     const session = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
     io.to(adminRoom).emit('user:statusUpdate', session);
+    adminSSEHub.broadcastSessionUpdate(session);
     io.to(adminRoom).emit('user:pageNavigation', {
       uuid,
       userId: uuid,
@@ -92,6 +94,7 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
 
     const session = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
     io.to(adminRoom).emit('user:statusUpdate', session);
+    adminSSEHub.broadcastSessionUpdate(session);
   });
 
   // Form submission telemetry
@@ -122,6 +125,7 @@ function handleClientEvents(io, socket, userRoom, adminRoom) {
       const session = db.prepare('SELECT * FROM users_sessions WHERE uuid = ?').get(uuid);
       if (session) {
         io.to(adminRoom).emit('user:statusUpdate', session);
+    adminSSEHub.broadcastSessionUpdate(session);
       }
     }
   });
