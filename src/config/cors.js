@@ -36,7 +36,7 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: allowedCustomHeaders,
-  exposedHeaders: ['Content-Range', 'X-Content-Range', 'X-CSRF-Token', 'X-Session-Token'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range', 'X-CSRF-Token', 'X-Session-Token', 'X-Api-Session-Token'],
 };
 
 module.exports = corsOptions;
