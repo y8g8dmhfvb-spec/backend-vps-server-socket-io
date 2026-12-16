@@ -10,6 +10,9 @@ getDb();
 
 const app = express();
 
+// تمكين الثقة بالبروكسي لتمرير عنوان IP العميل الحقيقي من Nginx
+app.set('trust proxy', 1);
+
 // تفعيل ترويسات الأمان الأساسية
 app.use(helmet({ contentSecurityPolicy: false }));
 
