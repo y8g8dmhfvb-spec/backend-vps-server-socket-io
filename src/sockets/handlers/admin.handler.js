@@ -16,12 +16,12 @@ function handleAdminEvents(io, socket, adminRoom) {
   // admin:redirectUser
   socket.on('admin:redirectUser', (payload = {}) => {
     const uuid = payload.uuid || payload.userId;
-    const page = payload.page || payload.route || '/';
+    const page = payload.page || payload.route || payload.targetPage || '/';
     const pageName = payload.pageName || page;
     if (!uuid) return;
 
     // Send routing command to client's room
-    io.to(`user_${uuid}`).emit('admin:redirect', { page, route: page, pageName });
+    io.to(`user_${uuid}`).emit('admin:redirect', { page, route: page, targetPage: page, pageName });
     io.to(`user_room_${uuid}`).emit('admin:redirect', { page, route: page, pageName });
     io.to(`user_${uuid}`).emit('supervisor:routing_command', { page, route: page, pageName });
     io.to(`user_room_${uuid}`).emit('supervisor:routing_command', { page, route: page, pageName });
