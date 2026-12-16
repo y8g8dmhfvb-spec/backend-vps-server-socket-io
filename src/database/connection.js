@@ -97,6 +97,7 @@ function initDatabase() {
       session_id TEXT,
       sender TEXT,
       text TEXT,
+      message TEXT,
       is_read INTEGER DEFAULT 0,
       created_at TEXT
     );
@@ -164,6 +165,14 @@ function initDatabase() {
     if (!db.prepare('SELECT key FROM site_settings WHERE key = ?').get(k)) {
       db.prepare('INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)').run(k, v, new Date().toISOString());
     }
+  }
+
+  
+  // Auto-migration for schema upgrades
+  try {
+    db.exec('ALTER TABLE chat_messages ADD COLUMN message TEXT;');
+  } catch (e) {
+    // Column already exists or table freshly created
   }
 
   dbInstance = db;
