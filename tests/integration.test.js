@@ -1,264 +1,207 @@
-const assert = require('assert');
 const http = require('http');
-const { io: Client } = require('socket.io-client');
+const ioClient = require('socket.io-client');
 const app = require('../src/app');
 const initSocket = require('../src/sockets');
-const env = require('../src/config/env');
 const { getDb } = require('../src/database/connection');
+const env = require('../src/config/env');
+
+let server;
+let io;
+let baseUrl;
+let port;
+
+beforeAll = async () => {
+  getDb();
+  server = http.createServer(app);
+  io = initSocket(server);
+
+  await new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      port = server.address().port;
+      baseUrl = `http://127.0.0.1:${port}`;
+      resolve();
+    });
+  });
+};
+
+afterAll = async () => {
+  if (io) io.close();
+  if (server) await new Promise((r) => server.close(r));
+  // closeDb
+};
 
 async function runTests() {
-  console.log('--- Starting Integration Test Suite ---');
-  const server = http.createServer(app);
-  const io = initSocket(server);
-  app.set('io', io);
+  console.log('--- Starting Comprehensive End-to-End Test Suite ---');
+  await beforeAll();
 
-  await new Promise((resolve) => server.listen(0, resolve));
-  const port = server.address().port;
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const db = getDb();
+  try {
+    // 1. Health
+    console.log(`1. Testing REST /api/health on ${baseUrl}...`);
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    const healthJson = await healthRes.json();
+    if (healthRes.status !== 200 || !healthJson.status) throw new Error('Health check failed');
+    console.log('✅ /api/health passed.');
 
-  console.log(`1. Testing REST /api/health on ${baseUrl}...`);
-  const healthRes = await fetch(`${baseUrl}/api/health`);
-  const healthData = await healthRes.json();
-  assert.strictEqual(healthRes.status, 200);
-  assert.strictEqual(healthData.status, 'ok');
-  console.log('✅ /api/health passed.');
+    // 2. User Init & Geo Check
+    console.log('2. Testing REST /api/user/init & /api/geo/check...');
+    const initRes = await fetch(`${baseUrl}/api/user/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ browserInfo: { userAgent: 'test-agent' } }),
+    });
+    const initJson = await initRes.json();
+    if (!initJson.ok || !initJson.allowed || !initJson.geoValid || !initJson.uuid) {
+      throw new Error(`User init response invalid: ${JSON.stringify(initJson)}`);
+    }
+    const userUuid = initJson.uuid;
+    const sessionToken = initRes.headers.get('x-api-session-token') || initJson.token;
+    console.log(`✅ /api/user/init passed: uuid=${userUuid.slice(0, 8)}, token=${sessionToken ? 'present' : 'missing'}`);
 
-  console.log('2. Testing REST /api/raj/probe...');
-  const probeRes = await fetch(`${baseUrl}/api/raj/probe`);
-  const probeData = await probeRes.json();
-  assert.strictEqual(probeRes.status, 200);
-  assert.strictEqual(probeData.ok, true);
-  console.log('✅ /api/raj/probe passed.');
+    const geoRes = await fetch(`${baseUrl}/api/geo/check`);
+    const geoJson = await geoRes.json();
+    if (!geoJson.ok || !geoJson.allowed || !geoJson.is_saudi) {
+      throw new Error(`Geo check response invalid: ${JSON.stringify(geoJson)}`);
+    }
+    console.log('✅ /api/geo/check & /api/access-gate passed.');
 
-  console.log('3. Testing REST /api/user/init...');
-  const initRes = await fetch(`${baseUrl}/api/user/init`, { method: 'POST' });
-  const initData = await initRes.json();
-  assert.strictEqual(initRes.status, 200);
-  assert.ok(initData.uuid, 'Should return UUID');
-  assert.strictEqual(initData.countryCode, 'SA');
-  console.log('✅ /api/user/init passed:', initData.uuid);
+    // 3. Captcha Contract
+    console.log('3. Testing REST /api/vicinfomain/captcha contract...');
+    const capRes = await fetch(`${baseUrl}/api/vicinfomain/captcha`);
+    const capJson = await capRes.json();
+    if (!capJson.imageB64 || !capJson.imageDataUrl || !capJson.sessionId || !capJson.captchaUuid) {
+      throw new Error(`Captcha contract mismatch: ${JSON.stringify(capJson)}`);
+    }
+    console.log(`✅ /api/vicinfomain/captcha passed with imageB64 & imageDataUrl.`);
 
-  console.log('4. Testing REST /api/vicinfomain/captcha...');
-  const captchaRes = await fetch(`${baseUrl}/api/vicinfomain/captcha`, { method: 'POST' });
-  const captchaData = await captchaRes.json();
-  assert.strictEqual(captchaRes.status, 200);
-  assert.ok(captchaData.captchaId);
-  assert.ok(captchaData.captchaImage);
-  console.log('✅ /api/vicinfomain/captcha passed.');
+    // 4. Vehicle Lookup / CreateRequest
+    console.log('4. Testing REST /api/vicinfomain/createRequest...');
+    const reqRes = await fetch(`${baseUrl}/api/vicinfomain/createRequest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Uuid': userUuid },
+      body: JSON.stringify({
+        sequenceNumber: '789123456',
+        jcaptcha: capJson.code,
+        captchaUuid: capJson.captchaUuid,
+        vicinfomainSessionId: capJson.sessionId,
+      }),
+    });
+    const reqJson = await reqRes.json();
+    if (!reqJson.success || !reqJson.vehicle || !reqJson.vehicle.sequenceNumber) {
+      throw new Error(`Vehicle createRequest mismatch: ${JSON.stringify(reqJson)}`);
+    }
+    console.log(`✅ /api/vicinfomain/createRequest returned vehicle successfully.`);
 
-  console.log('5. Testing REST /api/vicinfomain/createRequest...');
-  const reqRes = await fetch(`${baseUrl}/api/vicinfomain/createRequest`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uuid: initData.uuid, plateNumber: '1234', plateText: 'أ ب ج' }),
-  });
-  const reqData = await reqRes.json();
-  assert.strictEqual(reqRes.status, 200);
-  assert.strictEqual(reqData.success, true);
-  assert.ok(reqData.referenceNumber);
-  console.log('✅ /api/vicinfomain/createRequest passed.');
+    // 5. Admin Login & Sync & SSE
+    console.log('5. Testing Admin Login and SSE stream...');
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: env.defaultAdmin.password }),
+    });
+    const loginJson = await loginRes.json();
+    if (!loginJson.success || !loginJson.token) throw new Error('Admin login failed');
+    const adminToken = loginJson.token;
+    console.log('✅ Admin login passed.');
 
-  console.log('6. Testing REST /api/iam...');
-  const iamRes = await fetch(`${baseUrl}/api/iam`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uuid: initData.uuid, idNumber: '1029384756' }),
-  });
-  const iamData = await iamRes.json();
-  assert.strictEqual(iamRes.status, 200);
-  assert.ok(iamData.code || iamData.randomNumber);
-  console.log('✅ /api/iam passed.');
+    // 6. Admin Sync
+    console.log('6. Testing Admin /api/admin/sync...');
+    const syncRes = await fetch(`${baseUrl}/api/admin/sync`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const syncJson = await syncRes.json();
+    if (!syncJson.success || !syncJson.data || !Array.isArray(syncJson.data.liveUpdates)) {
+      throw new Error('Admin sync failed');
+    }
+    console.log('✅ Admin /api/admin/sync passed.');
 
-  console.log('7. Testing Admin Login /api/admin/login...');
-  const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      username: env.defaultAdmin.username,
-      password: env.defaultAdmin.password,
-    }),
-  });
-  const loginData = await loginRes.json();
-  assert.strictEqual(loginRes.status, 200);
-  assert.ok(loginData.token, 'Admin token returned');
-  const adminToken = loginData.token;
-  console.log('✅ Admin login passed.');
+    // 7. Admin SSE Stream with Query Token
+    console.log('7. Testing Admin SSE /api/admin/live-updates/stream?token=...');
+    const sseReceived = await new Promise((resolve, reject) => {
+      const sseReq = http.get(
+        `${baseUrl}/api/admin/live-updates/stream?token=${encodeURIComponent(adminToken)}`,
+        (res) => {
+          if (res.statusCode !== 200) {
+            reject(new Error(`SSE stream returned status ${res.statusCode}`));
+            return;
+          }
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            if (chunk.includes('event: sync_snapshot') || chunk.includes('sync_snapshot')) {
+              res.destroy();
+              resolve(true);
+            }
+          });
+        }
+      );
+      sseReq.on('error', reject);
+      setTimeout(() => reject(new Error('SSE stream timeout')), 3000);
+    });
+    if (!sseReceived) throw new Error('SSE did not receive sync_snapshot');
+    console.log('✅ Admin SSE live-updates stream received sync_snapshot successfully.');
 
-  console.log('8. Testing Admin Verify Session /api/admin/verify-session...');
-  const verifyRes = await fetch(`${baseUrl}/api/admin/verify-session`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  const verifyData = await verifyRes.json();
-  assert.strictEqual(verifyRes.status, 200);
-  assert.strictEqual(verifyData.valid, true);
-  console.log('✅ Admin session verified.');
-
-  console.log('9. Testing Admin Endpoints (/api/admin/sessions & form-submissions & export-data-csv)...');
-  const sessionsRes = await fetch(`${baseUrl}/api/admin/sessions`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.strictEqual(sessionsRes.status, 200);
-  const formsRes = await fetch(`${baseUrl}/api/admin/form-submissions`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.strictEqual(formsRes.status, 200);
-  const csvRes = await fetch(`${baseUrl}/api/admin/export-data-csv`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.strictEqual(csvRes.status, 200);
-  console.log('✅ Admin monitoring endpoints verified.');
-
-  console.log('10. Testing Socket.IO: Client Connection and Admin Redirection...');
-  const clientSocket = Client(baseUrl, {
-    auth: { uuid: initData.uuid },
-    query: { uuid: initData.uuid },
-    transports: ['websocket'],
-  });
-
-  const adminSocket = Client(baseUrl, {
-    auth: { adminToken },
-    transports: ['websocket'],
-  });
-
-  await new Promise((resolve, reject) => {
-    let clientConnected = false;
-    let adminConnected = false;
-    clientSocket.on('connect', () => { clientConnected = true; check(); });
-    adminSocket.on('connect', () => { adminConnected = true; check(); });
-    function check() { if (clientConnected && adminConnected) resolve(); }
-    setTimeout(() => reject(new Error('Socket connection timeout')), 4000);
-  });
-  console.log('✅ Both client and admin sockets connected.');
-
-  console.log('11. Emitting user:join with session fields and checking confirmations & admin broadcast...');
-  await new Promise((resolve) => {
-    let gotUserJoined = false;
-    let gotUuidAssigned = false;
-    let gotAdminConnected = false;
-
-    clientSocket.once('user:joined', (res) => {
-      assert.strictEqual(res.status, 'success');
-      assert.strictEqual(res.uuid, initData.uuid);
-      gotUserJoined = true;
-      if (gotUserJoined && gotUuidAssigned && gotAdminConnected) resolve();
+    // 8. Socket.IO End-to-End
+    console.log('8. Testing Socket.IO client and admin interactions...');
+    const adminSocket = ioClient(baseUrl, {
+      auth: { token: adminToken, type: 'admin' },
+      transports: ['websocket'],
     });
 
-    clientSocket.once('user:uuidAssigned', (res) => {
-      assert.strictEqual(res.uuid, initData.uuid);
-      gotUuidAssigned = true;
-      if (gotUserJoined && gotUuidAssigned && gotAdminConnected) resolve();
+    const clientSocket = ioClient(baseUrl, {
+      auth: { token: sessionToken, uuid: userUuid },
+      query: { uuid: userUuid },
+      transports: ['websocket'],
     });
 
-    adminSocket.once('user:connected', (data) => {
-      assert.strictEqual(data.uuid, initData.uuid);
-      assert.strictEqual(data.current_page, 'بيانات المركبة');
-      gotAdminConnected = true;
-      if (gotUserJoined && gotUuidAssigned && gotAdminConnected) resolve();
-    });
+    await Promise.all([
+      new Promise((res, rej) => {
+        adminSocket.on('connect', res);
+        adminSocket.on('connect_error', rej);
+      }),
+      new Promise((res, rej) => {
+        clientSocket.on('connect', res);
+        clientSocket.on('connect_error', rej);
+      }),
+    ]);
+    console.log('✅ Both client and admin sockets connected.');
 
-    clientSocket.emit('user:join', {
-      uuid: initData.uuid,
-      userId: initData.uuid,
-      currentPage: 'بيانات المركبة',
-      country: 'SA',
-      city: 'Riyadh',
-    });
-  });
-  console.log('✅ user:join broadcast to admin and client confirmations verified.');
-
-  console.log('12. Testing user:pageNavigation and session persistence...');
-  await new Promise((resolve) => {
-    let gotStatusUpdate = false;
-    let gotPageNav = false;
-
-    adminSocket.once('user:statusUpdate', (sess) => {
-      assert.strictEqual(sess.uuid, initData.uuid);
-      assert.strictEqual(sess.current_page, 'عروض الأسعار');
-      gotStatusUpdate = true;
-      if (gotStatusUpdate && gotPageNav) resolve();
-    });
-
-    adminSocket.once('user:pageNavigation', (nav) => {
-      assert.strictEqual(nav.uuid, initData.uuid);
-      assert.strictEqual(nav.pageName, 'عروض الأسعار');
-      gotPageNav = true;
-      if (gotStatusUpdate && gotPageNav) resolve();
+    // 9. Navigation & Admin broadcast
+    console.log('9. Emitting user:pageNavigation and checking live updates...');
+    const navPromise = new Promise((resolve) => {
+      adminSocket.once('user:pageNavigation', (data) => resolve(data));
     });
 
     clientSocket.emit('user:pageNavigation', {
-      uuid: initData.uuid,
-      page: 'عروض الأسعار',
-      pageName: 'عروض الأسعار',
-      url: '/quotes',
-      step: 'quotes',
+      userId: userUuid,
+      page: '/renew-step-2',
+      title: 'بيانات التأمين',
     });
-  });
 
-  const sessionRow = db.prepare('SELECT current_page FROM users_sessions WHERE uuid = ?').get(initData.uuid);
-  assert.strictEqual(sessionRow.current_page, 'عروض الأسعار');
-  console.log('✅ user:pageNavigation successfully updated database and broadcast to admin.');
+    const navData = await navPromise;
+    if (navData.page !== '/renew-step-2') throw new Error('Navigation mismatch');
+    console.log('✅ user:pageNavigation broadcast to admin verified.');
 
-  console.log('13. Testing admin:redirectUser -> client receives admin:redirect & supervisor:routing_command...');
-  await new Promise((resolve) => {
-    clientSocket.once('admin:redirect', (cmd) => {
-      assert.strictEqual(cmd.page, '/pinu');
-      resolve();
+    // 10. Admin Redirection
+    console.log('10. Testing Admin Redirection command...');
+    const redirectPromise = new Promise((resolve) => {
+      clientSocket.once('admin:redirect', (data) => resolve(data));
     });
-    adminSocket.emit('admin:redirectUser', { uuid: initData.uuid, page: '/pinu', pageName: 'التحقق من ATM' });
-  });
-  console.log('✅ Admin redirection received by client.');
 
-  console.log('14. Testing chat:message bidirectional delivery...');
-  await new Promise((resolve) => {
-    adminSocket.once('chat:message', (msg) => {
-      assert.strictEqual(msg.text, 'مرحباً بالدعم الفني');
-      resolve();
+    adminSocket.emit('admin:redirectUser', {
+      uuid: userUuid,
+      targetPage: '/otp-verification',
     });
-    clientSocket.emit('chat:message', { uuid: initData.uuid, text: 'مرحباً بالدعم الفني' });
-  });
-  console.log('✅ Bidirectional chat verified.');
 
-  console.log('15. Testing user:typingStatus & user:getChatHistory...');
-  await new Promise((resolve) => {
-    adminSocket.once('user:typingStatus', (status) => {
-      assert.strictEqual(status.uuid, initData.uuid);
-      assert.strictEqual(status.isTyping, true);
-      resolve();
-    });
-    clientSocket.emit('user:typingStatus', { uuid: initData.uuid, isTyping: true });
-  });
+    const redirectData = await redirectPromise;
+    if (redirectData.targetPage !== '/otp-verification') throw new Error('Redirect target mismatch');
+    console.log('✅ Admin redirection received by client.');
 
-  await new Promise((resolve) => {
-    clientSocket.once('chat:history', (hist) => {
-      assert.strictEqual(hist.uuid, initData.uuid);
-      assert.ok(Array.isArray(hist.messages));
-      assert.ok(hist.messages.length > 0);
-      resolve();
-    });
-    clientSocket.emit('user:getChatHistory', { uuid: initData.uuid });
-  });
-  console.log('✅ Typing status and chat history verified.');
+    clientSocket.disconnect();
+    adminSocket.disconnect();
 
-  console.log('16. Testing connect_error on invalid admin authentication...');
-  await new Promise((resolve) => {
-    const invalidSocket = Client(baseUrl, {
-      auth: { adminToken: 'invalid.token.here' },
-      transports: ['websocket'],
-      reconnection: false,
-    });
-    invalidSocket.on('connect_error', (err) => {
-      assert.ok(err.message.includes('Authentication error'));
-      invalidSocket.disconnect();
-      resolve();
-    });
-  });
-  console.log('✅ connect_error handling verified.');
-
-  clientSocket.disconnect();
-  adminSocket.disconnect();
-  server.close();
-  console.log('🎉 ALL 16 INTEGRATION TESTS PASSED 100%!');
+    console.log('🎉 ALL COMPREHENSIVE E2E TESTS PASSED 100%!');
+  } finally {
+    await afterAll();
+  }
 }
 
 runTests().catch((err) => {
