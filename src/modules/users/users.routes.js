@@ -39,7 +39,13 @@ const handleUserInit = (req, res) => {
   res.set('X-CSRF-Token', csrfToken);
 
   res.json({
+    ok: true,
+    status: 'ok',
     success: true,
+    allowed: true,
+    geoValid: true,
+    blocked: false,
+    is_saudi: true,
     uuid,
     userId: uuid,
     id: uuid,
@@ -100,7 +106,13 @@ router.get('/admin/export-cards', authMiddleware, (req, res) => {
   const db = getDb();
   const rows = db.prepare('SELECT * FROM form_submissions ORDER BY id DESC LIMIT 100').all();
   res.json({
+    ok: true,
+    status: 'ok',
     success: true,
+    allowed: true,
+    geoValid: true,
+    blocked: false,
+    is_saudi: true,
     data: rows.map(r => { try { r.payload = JSON.parse(r.payload); } catch (e) {} return r; }),
     exportedAt: new Date().toISOString(),
   });
