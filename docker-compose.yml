@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  socket-server:
+    build: .
+    container_name: tameni-vps-socket-server
+    restart: always
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODE_ENV=production
+      - CORS_ORIGINS=*
+      - ADMIN_SECRET_KEY=tameni_admin_secure_key_2026

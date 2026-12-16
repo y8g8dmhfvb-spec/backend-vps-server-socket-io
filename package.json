@@ -1,0 +1,30 @@
+{
+  "name": "backend-vps-server-socket-io",
+  "version": "1.0.0",
+  "description": "Standalone Express & Socket.IO backend server for VPS, bridging customer frontend and operations dashboard",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "socket.io",
+    "express",
+    "vps",
+    "realtime",
+    "dashboard",
+    "telemetry"
+  ],
+  "author": "MOHAMMAD",
+  "license": "MIT"
+}
