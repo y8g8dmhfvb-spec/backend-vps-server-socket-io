@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const { getDb } = require('../../database/connection');
+const validate = require('../../middlewares/validate.middleware');
+const { sensitiveRateLimiter } = require('../../middlewares/rateLimiter');
 
 const UPSTREAM_BASE_URL = process.env.EXTERNAL_SERVICES_URL || '';
 
@@ -105,85 +107,104 @@ router.all('/vicinfomain/captcha', async (req, res) => {
 });
 
 /**
- * 2. POST /api/vicinfomain/createRequest
+ * 2. POST /api/vicinfomain/createRequest - مع تحديد معدل الطلبات وفحص المدخلات
  */
-router.post('/vicinfomain/createRequest', async (req, res) => {
-  try {
-    const body = req.body || {};
+router.post(
+  '/vicinfomain/createRequest',
+  sensitiveRateLimiter,
+  validate({
+    uuid: { required: false, type: 'string', maxLength: 100 },
+    userId: { required: false, type: 'string', maxLength: 100 },
+    sequenceNumber: { required: false, type: 'string', maxLength: 50 },
+    vin: { required: false, type: 'string', maxLength: 50 },
+  }),
+  async (req, res) => {
+    try {
+      const body = req.body || {};
 
-    if (UPSTREAM_BASE_URL) {
-      const upstreamData = await forwardToUpstream('/api/vicinfomain/createRequest', body);
-      saveAndBroadcast(req, 'vicinfomain:createRequest', { ...body, upstreamResponse: upstreamData });
-      return res.status(200).json(upstreamData);
+      if (UPSTREAM_BASE_URL) {
+        const upstreamData = await forwardToUpstream('/api/vicinfomain/createRequest', body);
+        saveAndBroadcast(req, 'vicinfomain:createRequest', { ...body, upstreamResponse: upstreamData });
+        return res.status(200).json(upstreamData);
+      }
+
+      const referenceNumber = `REQ-${Date.now().toString().slice(-6)}`;
+      const savedPayload = { referenceNumber, ...body };
+      saveAndBroadcast(req, 'vicinfomain:createRequest', savedPayload);
+
+      const sequenceNumber = body.sequenceNumber || body.SequenceNumber || '123456789';
+      const vehicle = {
+        sequenceNumber,
+        SequenceNumber: sequenceNumber,
+        vin: body.vin || body.VinNumber || '1HGCR2F83HA000000',
+        modelYear: 2024,
+        maker: 'تويوتا',
+        model: 'كامري',
+        vehicleMaker: 'تويوتا',
+        vehicleModel: 'كامري',
+        plateInfo: {
+          plateNumber: '1234',
+          plateText1: 'أ',
+          plateText2: 'ب',
+          plateText3: 'ج',
+          fullPlateAr: '1234 أ ب ج',
+          fullPlateEn: '1234 ABJ',
+        },
+      };
+
+      return res.status(200).json({
+        success: true,
+        status: 'success',
+        requestId: referenceNumber,
+        referenceNumber,
+        message: 'تم إنشاء الطلب وحفظه بنجاح',
+        vehicle,
+        data: { ...savedPayload, vehicle },
+      });
+    } catch (error) {
+      console.error('[CreateRequest Error]:', error.message);
+      return res.status(502).json({ success: false, message: 'فشل معالجة الطلب' });
     }
-
-    const referenceNumber = `REQ-${Date.now().toString().slice(-6)}`;
-    const savedPayload = { referenceNumber, ...body };
-    saveAndBroadcast(req, 'vicinfomain:createRequest', savedPayload);
-
-    const sequenceNumber = body.sequenceNumber || body.SequenceNumber || '123456789';
-    const vehicle = {
-      sequenceNumber,
-      SequenceNumber: sequenceNumber,
-      vin: body.vin || body.VinNumber || '1HGCR2F83HA000000',
-      modelYear: 2024,
-      maker: 'تويوتا',
-      model: 'كامري',
-      vehicleMaker: 'تويوتا',
-      vehicleModel: 'كامري',
-      plateInfo: {
-        plateNumber: '1234',
-        plateText1: 'أ',
-        plateText2: 'ب',
-        plateText3: 'ج',
-        fullPlateAr: '1234 أ ب ج',
-        fullPlateEn: '1234 ABJ',
-      },
-    };
-
-    return res.status(200).json({
-      success: true,
-      status: 'success',
-      requestId: referenceNumber,
-      referenceNumber,
-      message: 'تم إنشاء الطلب وحفظه بنجاح',
-      vehicle,
-      data: { ...savedPayload, vehicle },
-    });
-  } catch (error) {
-    console.error('[CreateRequest Error]:', error.message);
-    return res.status(502).json({ success: false, message: 'فشل معالجة الطلب' });
   }
-});
+);
 
 /**
- * 3. POST /api/iam
+ * 3. POST /api/iam - مع تحديد معدل الطلبات والتحقق من المدخلات
  */
-router.post('/iam', async (req, res) => {
-  try {
-    const body = req.body || {};
+router.post(
+  '/iam',
+  sensitiveRateLimiter,
+  validate({
+    uuid: { required: false, type: 'string', maxLength: 100 },
+    userId: { required: false, type: 'string', maxLength: 100 },
+    nationalId: { required: false, type: 'string', maxLength: 20 },
+  }),
+  async (req, res) => {
+    try {
+      const body = req.body || {};
 
-    if (UPSTREAM_BASE_URL) {
-      const upstreamData = await forwardToUpstream('/api/iam', body);
-      saveAndBroadcast(req, 'iam:verification', { ...body, upstreamResponse: upstreamData });
-      return res.status(200).json(upstreamData);
+      if (UPSTREAM_BASE_URL) {
+        const upstreamData = await forwardToUpstream('/api/iam', body);
+        saveAndBroadcast(req, 'iam:verification', { ...body, upstreamResponse: upstreamData });
+        return res.status(200).json(upstreamData);
+      }
+
+      const verificationCode = Math.floor(10 + Math.random() * 89).toString();
+      const savedPayload = { verificationCode, ...body };
+      saveAndBroadcast(req, 'iam:verification', savedPayload);
+
+      return res.status(200).json({
+        success: true,
+        status: 'pending_approval',
+        randomNumber: verificationCode,
+        code: verificationCode,
+        message: 'تم إرسال طلب التحقق بنجاح',
+      });
+    } catch (error) {
+      console.error('[IAM Error]:', error.message);
+      return res.status(502).json({ success: false, message: 'تعذر إتمام التحقق' });
     }
-
-    const verificationCode = Math.floor(10 + Math.random() * 89).toString();
-    const savedPayload = { verificationCode, ...body };
-    saveAndBroadcast(req, 'iam:verification', savedPayload);
-
-    return res.status(200).json({
-      success: true,
-      status: 'pending_approval',
-      randomNumber: verificationCode,
-      code: verificationCode,
-      message: 'تم إرسال طلب التحقق بنجاح',
-    });
-  } catch (error) {
-    console.error('[IAM Error]:', error.message);
-    return res.status(502).json({ success: false, message: 'تعذر إتمام التحقق' });
   }
-});
+);
 
 module.exports = router;

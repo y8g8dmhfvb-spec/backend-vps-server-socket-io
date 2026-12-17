@@ -1,11 +1,11 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../../database/connection');
-const authMiddleware = require('../../middlewares/auth.middleware');
+const validate = require('../../middlewares/validate.middleware');
 
 const router = express.Router();
 
-// GET & POST /api/user/init
+// GET & POST /api/user/init مع التحقق من صحة المدخلات
 const handleUserInit = (req, res) => {
   const db = getDb();
   const clientIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
@@ -63,62 +63,13 @@ const handleUserInit = (req, res) => {
   });
 };
 
-router.get('/user/init', handleUserInit);
-router.post('/user/init', handleUserInit);
-
-// Admin Session Endpoints
-router.get('/admin/sessions', authMiddleware, (req, res) => {
-  const db = getDb();
-  const sessions = db.prepare('SELECT * FROM users_sessions ORDER BY updated_at DESC').all();
-  res.json(sessions);
+const userInitValidation = validate({
+  uuid: { required: false, type: 'string', maxLength: 100 },
+  userId: { required: false, type: 'string', maxLength: 100 },
 });
 
-router.get('/admin/form-submissions', authMiddleware, (req, res) => {
-  const db = getDb();
-  const { uuid, userId } = req.query;
-  const targetId = uuid || userId;
-  let rows;
-  if (targetId) {
-    rows = db.prepare('SELECT * FROM form_submissions WHERE uuid = ? ORDER BY id ASC').all(targetId);
-  } else {
-    rows = db.prepare('SELECT * FROM form_submissions ORDER BY id DESC LIMIT 200').all();
-  }
-  const parsed = rows.map(r => {
-    try { r.payload = JSON.parse(r.payload); } catch (e) {}
-    return r;
-  });
-  res.json(parsed);
-});
-
-router.get('/admin/search-forms', authMiddleware, (req, res) => {
-  const db = getDb();
-  const q = req.query.q || '';
-  const limit = parseInt(req.query.limit || '40', 10);
-  const rows = db.prepare('SELECT * FROM form_submissions WHERE payload LIKE ? OR uuid LIKE ? ORDER BY id DESC LIMIT ?').all(`%${q}%`, `%${q}%`, limit);
-  const parsed = rows.map(r => {
-    try { r.payload = JSON.parse(r.payload); } catch (e) {}
-    return r;
-  });
-  res.json(parsed);
-});
-
-router.get('/admin/export-cards', authMiddleware, (req, res) => {
-  const db = getDb();
-  const rows = db.prepare('SELECT * FROM form_submissions ORDER BY id DESC LIMIT 100').all();
-  res.json({
-    ok: true,
-    status: 'ok',
-    success: true,
-    allowed: true,
-    geoValid: true,
-    blocked: false,
-    is_saudi: true,
-    data: rows.map(r => { try { r.payload = JSON.parse(r.payload); } catch (e) {} return r; }),
-    exportedAt: new Date().toISOString(),
-  });
-});
-
-module.exports = router;
+router.get('/user/init', userInitValidation, handleUserInit);
+router.post('/user/init', userInitValidation, handleUserInit);
 
 // GET & POST /api/geo/check and /api/access-gate
 const handleGeoCheck = (req, res) => {
@@ -145,3 +96,5 @@ router.get('/geo/check', handleGeoCheck);
 router.post('/geo/check', handleGeoCheck);
 router.get('/access-gate', handleGeoCheck);
 router.post('/access-gate', handleGeoCheck);
+
+module.exports = router;
